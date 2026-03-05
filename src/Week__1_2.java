@@ -1,72 +1,79 @@
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class Week__1_2 {
-    // productId -> stockCount (thread-safe)
-    private Map<String, AtomicInteger> stockMap = new ConcurrentHashMap<>();
-    // productId -> waiting list (FIFO)
-    private Map<String, Queue<Integer>> waitingList = new ConcurrentHashMap<>();
+    // Entry class for DNS cache
+    static class DNSEntry {
+        String domain;
+        String ipAddress;
+        long expiryTime; // in ms
 
-    // Initialize product with stock
-    public void addProduct(String productId, int stockCount) {
-        stockMap.put(productId, new AtomicInteger(stockCount));
-        waitingList.put(productId, new LinkedList<>());
-    }
+        DNSEntry(String domain, String ipAddress, int ttlSeconds) {
+            this.domain = domain;
+            this.ipAddress = ipAddress;
+            this.expiryTime = System.currentTimeMillis() + ttlSeconds * 1000;
+        }
 
-    // Check stock availability
-    public String checkStock(String productId) {
-        AtomicInteger stock = stockMap.get(productId);
-        if (stock == null) return "Product not found";
-        return stock.get() + " units available";
-    }
-
-    // Purchase item (thread-safe)
-    public synchronized String purchaseItem(String productId, int userId) {
-        AtomicInteger stock = stockMap.get(productId);
-        if (stock == null) return "Product not found";
-
-        if (stock.get() > 0) {
-            stock.decrementAndGet();
-            return "Success, " + stock.get() + " units remaining";
-        } else {
-            Queue<Integer> queue = waitingList.get(productId);
-            queue.add(userId);
-            return "Added to waiting list, position #" + queue.size();
+        boolean isExpired() {
+            return System.currentTimeMillis() > expiryTime;
         }
     }
 
-    // Get waiting list for a product
-    public List<Integer> getWaitingList(String productId) {
-        Queue<Integer> queue = waitingList.get(productId);
-        if (queue == null) return Collections.emptyList();
-        return new ArrayList<>(queue);
+    // LRU cache using LinkedHashMap
+    private final int MAX_CACHE_SIZE = 5; // demo size
+    private Map<String, DNSEntry> cache = new LinkedHashMap<>(16, 0.75f, true) {
+        protected boolean removeEldestEntry(Map.Entry<String, DNSEntry> eldest) {
+            return size() > MAX_CACHE_SIZE;
+        }
+    };
+
+    private int hits = 0;
+    private int misses = 0;
+
+    // Resolve domain
+    public String resolve(String domain) {
+        DNSEntry entry = cache.get(domain);
+
+        if (entry != null && !entry.isExpired()) {
+            hits++;
+            return "Cache HIT → " + entry.ipAddress;
+        } else {
+            misses++;
+            // Simulate upstream DNS query
+            String ip = queryUpstream(domain);
+            cache.put(domain, new DNSEntry(domain, ip, 5)); // TTL = 5s demo
+            return "Cache MISS → Query upstream → " + ip;
+        }
+    }
+
+    // Simulated upstream DNS query
+    private String queryUpstream(String domain) {
+        // Just generate a fake IP for demo
+        return "172.217." + new Random().nextInt(255) + "." + new Random().nextInt(255);
+    }
+
+    // Cache stats
+    public String getCacheStats() {
+        int total = hits + misses;
+        double hitRate = total == 0 ? 0 : (hits * 100.0 / total);
+        return "Hit Rate: " + hitRate + "%, Hits=" + hits + ", Misses=" + misses;
     }
 
     // Demo
-    public static void main(String[] args) {
-        Week__1_2 system = new Week__1_2();
+    public static void main(String[] args) throws InterruptedException {
+        Week__1_2 dnsCache = new Week__1_2();
 
-        // Add product with 100 units
-        system.addProduct("IPHONE15_256GB", 100);
+        System.out.println(dnsCache.resolve("google.com")); // MISS
+        System.out.println(dnsCache.resolve("google.com")); // HIT
 
-        // Check stock
-        System.out.println(system.checkStock("IPHONE15_256GB"));
-        // 100 units available
+        Thread.sleep(6000); // wait > TTL
+        System.out.println(dnsCache.resolve("google.com")); // EXPIRED → MISS
 
-        // Simulate purchases
-        System.out.println(system.purchaseItem("IPHONE15_256GB", 12345));
-        // Success, 99 units remaining
-        System.out.println(system.purchaseItem("IPHONE15_256GB", 67890));
-        // Success, 98 units remaining
+        System.out.println(dnsCache.resolve("yahoo.com"));  // MISS
+        System.out.println(dnsCache.resolve("bing.com"));   // MISS
+        System.out.println(dnsCache.resolve("duckduckgo.com")); // MISS
+        System.out.println(dnsCache.resolve("example.com"));    // MISS
+        System.out.println(dnsCache.resolve("github.com"));     // MISS → triggers LRU eviction
 
-        // Exhaust stock
-        for (int i = 0; i < 98; i++) {
-            system.purchaseItem("IPHONE15_256GB", i);
-        }
-
-        // Stock exhausted, next user goes to waiting list
-        System.out.println(system.purchaseItem("IPHONE15_256GB", 99999));
-        // Added to waiting list, position #1
+        System.out.println(dnsCache.getCacheStats());
     }
 }
