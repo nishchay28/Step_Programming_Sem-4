@@ -1,67 +1,72 @@
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class Week__1_2 {
-    // username -> userId mapping
-    private Map<String, Integer> userMap = new HashMap<>();
-    // username -> attempt frequency
-    private Map<String, Integer> attemptFrequency = new HashMap<>();
+    // productId -> stockCount (thread-safe)
+    private Map<String, AtomicInteger> stockMap = new ConcurrentHashMap<>();
+    // productId -> waiting list (FIFO)
+    private Map<String, Queue<Integer>> waitingList = new ConcurrentHashMap<>();
 
-    // Check if username is available
-    public boolean checkAvailability(String username) {
-        attemptFrequency.put(username, attemptFrequency.getOrDefault(username, 0) + 1);
-        return !userMap.containsKey(username);
+    // Initialize product with stock
+    public void addProduct(String productId, int stockCount) {
+        stockMap.put(productId, new AtomicInteger(stockCount));
+        waitingList.put(productId, new LinkedList<>());
     }
 
-    // Register a new user
-    public void register(String username, int userId) {
-        if (!userMap.containsKey(username)) {
-            userMap.put(username, userId);
+    // Check stock availability
+    public String checkStock(String productId) {
+        AtomicInteger stock = stockMap.get(productId);
+        if (stock == null) return "Product not found";
+        return stock.get() + " units available";
+    }
+
+    // Purchase item (thread-safe)
+    public synchronized String purchaseItem(String productId, int userId) {
+        AtomicInteger stock = stockMap.get(productId);
+        if (stock == null) return "Product not found";
+
+        if (stock.get() > 0) {
+            stock.decrementAndGet();
+            return "Success, " + stock.get() + " units remaining";
+        } else {
+            Queue<Integer> queue = waitingList.get(productId);
+            queue.add(userId);
+            return "Added to waiting list, position #" + queue.size();
         }
     }
 
-    // Suggest alternatives if username is taken
-    public List<String> suggestAlternatives(String username) {
-        List<String> suggestions = new ArrayList<>();
-        if (userMap.containsKey(username)) {
-            suggestions.add(username + "1");
-            suggestions.add(username + "2");
-            suggestions.add(username.replace("_", "."));
-        }
-        return suggestions;
-    }
-
-    // Get most attempted username
-    public String getMostAttempted() {
-        String mostAttempted = null;
-        int maxAttempts = 0;
-        for (Map.Entry<String, Integer> entry : attemptFrequency.entrySet()) {
-            if (entry.getValue() > maxAttempts) {
-                maxAttempts = entry.getValue();
-                mostAttempted = entry.getKey();
-            }
-        }
-        return mostAttempted;
+    // Get waiting list for a product
+    public List<Integer> getWaitingList(String productId) {
+        Queue<Integer> queue = waitingList.get(productId);
+        if (queue == null) return Collections.emptyList();
+        return new ArrayList<>(queue);
     }
 
     // Demo
     public static void main(String[] args) {
         Week__1_2 system = new Week__1_2();
 
-        // Register some users
-        system.register("john_doe", 1);
-        system.register("admin", 2);
+        // Add product with 100 units
+        system.addProduct("IPHONE15_256GB", 100);
 
-        // Check availability
-        System.out.println(system.checkAvailability("john_doe"));   // false
-        System.out.println(system.checkAvailability("jane_smith")); // true
+        // Check stock
+        System.out.println(system.checkStock("IPHONE15_256GB"));
+        // 100 units available
 
-        // Suggest alternatives
-        System.out.println(system.suggestAlternatives("john_doe")); // [john_doe1, john_doe2, john.doe]
+        // Simulate purchases
+        System.out.println(system.purchaseItem("IPHONE15_256GB", 12345));
+        // Success, 99 units remaining
+        System.out.println(system.purchaseItem("IPHONE15_256GB", 67890));
+        // Success, 98 units remaining
 
-        // Track attempts
-        for (int i = 0; i < 10543; i++) {
-            system.checkAvailability("admin");
+        // Exhaust stock
+        for (int i = 0; i < 98; i++) {
+            system.purchaseItem("IPHONE15_256GB", i);
         }
-        System.out.println(system.getMostAttempted()); // admin
+
+        // Stock exhausted, next user goes to waiting list
+        System.out.println(system.purchaseItem("IPHONE15_256GB", 99999));
+        // Added to waiting list, position #1
     }
 }
