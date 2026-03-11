@@ -1,108 +1,121 @@
 import java.util.*;
 
 public class Week__1_2 {
-    // Parking spot states
-    enum SpotStatus { EMPTY, OCCUPIED, DELETED }
+    // Transaction class
+    static class Transaction {
+        int id;
+        int amount;
+        String merchant;
+        String account;
+        long timestamp; // in ms
 
-    // Parking spot entry
-    static class ParkingSpot {
-        String licensePlate;
-        long entryTime;
-        SpotStatus status;
-
-        ParkingSpot() {
-            this.status = SpotStatus.EMPTY;
+        Transaction(int id, int amount, String merchant, String account, long timestamp) {
+            this.id = id;
+            this.amount = amount;
+            this.merchant = merchant;
+            this.account = account;
+            this.timestamp = timestamp;
         }
     }
 
-    private final int TOTAL_SPOTS = 500;
-    private ParkingSpot[] spots = new ParkingSpot[TOTAL_SPOTS];
-    private int occupiedCount = 0;
-    private int totalProbes = 0;
-    private int totalParkings = 0;
+    private List<Transaction> transactions = new ArrayList<>();
 
-    public Week__1_2() {
-        for (int i = 0; i < TOTAL_SPOTS; i++) {
-            spots[i] = new ParkingSpot();
+    // Add transaction
+    public void addTransaction(Transaction t) {
+        transactions.add(t);
+    }
+
+    // Classic Two-Sum
+    public List<String> findTwoSum(int target) {
+        Map<Integer, Transaction> map = new HashMap<>();
+        List<String> result = new ArrayList<>();
+
+        for (Transaction t : transactions) {
+            int complement = target - t.amount;
+            if (map.containsKey(complement)) {
+                result.add("(" + map.get(complement).id + ", " + t.id + ")");
+            }
+            map.put(t.amount, t);
+        }
+        return result;
+    }
+
+    // Two-Sum with time window (1 hour)
+    public List<String> findTwoSumWithTime(int target) {
+        List<String> result = new ArrayList<>();
+        Map<Integer, List<Transaction>> map = new HashMap<>();
+
+        for (Transaction t : transactions) {
+            int complement = target - t.amount;
+            if (map.containsKey(complement)) {
+                for (Transaction other : map.get(complement)) {
+                    if (Math.abs(t.timestamp - other.timestamp) <= 3600_000) {
+                        result.add("(" + other.id + ", " + t.id + ")");
+                    }
+                }
+            }
+            map.computeIfAbsent(t.amount, k -> new ArrayList<>()).add(t);
+        }
+        return result;
+    }
+
+    // K-Sum (recursive)
+    public List<List<Integer>> findKSum(int k, int target) {
+        List<List<Integer>> result = new ArrayList<>();
+        backtrack(transactions, k, target, 0, new ArrayList<>(), result);
+        return result;
+    }
+
+    private void backtrack(List<Transaction> txs, int k, int target, int start,
+                           List<Integer> current, List<List<Integer>> result) {
+        if (k == 0 && target == 0) {
+            result.add(new ArrayList<>(current));
+            return;
+        }
+        if (k == 0 || target < 0) return;
+
+        for (int i = start; i < txs.size(); i++) {
+            current.add(txs.get(i).id);
+            backtrack(txs, k - 1, target - txs.get(i).amount, i + 1, current, result);
+            current.remove(current.size() - 1);
         }
     }
 
-    // Hash function: licensePlate → preferred spot
-    private int hash(String licensePlate) {
-        return Math.abs(licensePlate.hashCode()) % TOTAL_SPOTS;
-    }
+    // Duplicate detection
+    public List<String> detectDuplicates() {
+        Map<String, Map<Integer, Set<String>>> map = new HashMap<>();
+        List<String> result = new ArrayList<>();
 
-    // Park vehicle using linear probing
-    public String parkVehicle(String licensePlate) {
-        int preferred = hash(licensePlate);
-        int probes = 0;
+        for (Transaction t : transactions) {
+            map.computeIfAbsent(t.merchant, k -> new HashMap<>())
+                    .computeIfAbsent(t.amount, k -> new HashSet<>())
+                    .add(t.account);
+        }
 
-        for (int i = 0; i < TOTAL_SPOTS; i++) {
-            int idx = (preferred + i) % TOTAL_SPOTS;
-            probes++;
-            if (spots[idx].status == SpotStatus.EMPTY || spots[idx].status == SpotStatus.DELETED) {
-                spots[idx].licensePlate = licensePlate;
-                spots[idx].entryTime = System.currentTimeMillis();
-                spots[idx].status = SpotStatus.OCCUPIED;
-                occupiedCount++;
-                totalProbes += (probes - 1);
-                totalParkings++;
-                return "Assigned spot #" + idx + " (" + (probes - 1) + " probes)";
+        for (Map.Entry<String, Map<Integer, Set<String>>> merchantEntry : map.entrySet()) {
+            for (Map.Entry<Integer, Set<String>> amountEntry : merchantEntry.getValue().entrySet()) {
+                if (amountEntry.getValue().size() > 1) {
+                    result.add("{amount:" + amountEntry.getKey() +
+                            ", merchant:" + merchantEntry.getKey() +
+                            ", accounts:" + amountEntry.getValue() + "}");
+                }
             }
         }
-        return "Parking lot full!";
-    }
-
-    // Exit vehicle
-    public String exitVehicle(String licensePlate) {
-        int preferred = hash(licensePlate);
-
-        for (int i = 0; i < TOTAL_SPOTS; i++) {
-            int idx = (preferred + i) % TOTAL_SPOTS;
-            if (spots[idx].status == SpotStatus.OCCUPIED && spots[idx].licensePlate.equals(licensePlate)) {
-                long durationMs = System.currentTimeMillis() - spots[idx].entryTime;
-                double hours = durationMs / (1000.0 * 60 * 60);
-                double fee = hours * 5.0; // $5 per hour
-
-                spots[idx].status = SpotStatus.DELETED;
-                occupiedCount--;
-                return "Spot #" + idx + " freed, Duration: " +
-                        String.format("%.2f", hours) + "h, Fee: $" + String.format("%.2f", fee);
-            }
-        }
-        return "Vehicle not found!";
-    }
-
-    // Find nearest available spot to entrance (spot #0)
-    public String findNearestAvailable() {
-        for (int i = 0; i < TOTAL_SPOTS; i++) {
-            if (spots[i].status == SpotStatus.EMPTY || spots[i].status == SpotStatus.DELETED) {
-                return "Nearest available spot: #" + i;
-            }
-        }
-        return "No available spots!";
-    }
-
-    // Parking statistics
-    public String getStatistics() {
-        double occupancy = (occupiedCount * 100.0) / TOTAL_SPOTS;
-        double avgProbes = totalParkings == 0 ? 0 : (totalProbes * 1.0 / totalParkings);
-        return "Occupancy: " + String.format("%.1f", occupancy) + "%, Avg Probes: " +
-                String.format("%.2f", avgProbes) + ", Peak Hour: 2-3 PM (simulated)";
+        return result;
     }
 
     // Demo
-    public static void main(String[] args) throws InterruptedException {
+    public static void main(String[] args) {
         Week__1_2 system = new Week__1_2();
 
-        System.out.println(system.parkVehicle("ABC-1234")); // Assigned spot
-        System.out.println(system.parkVehicle("ABC-1235")); // Collision → next spot
-        System.out.println(system.parkVehicle("XYZ-9999")); // Collision chain
+        system.addTransaction(new Transaction(1, 500, "Store A", "acc1", 10_000));
+        system.addTransaction(new Transaction(2, 300, "Store B", "acc2", 15_000));
+        system.addTransaction(new Transaction(3, 200, "Store C", "acc3", 30_000));
+        system.addTransaction(new Transaction(4, 500, "Store A", "acc2", 40_000));
 
-        Thread.sleep(2000); // simulate parking duration
-        System.out.println(system.exitVehicle("ABC-1234")); // Fee calculation
-
-        System.out.println(system.findNearestAvailable()); // Nearest free spot
-        System.out.println(system.getStatistics()); // Stats
+        System.out.println("findTwoSum(500) → " + system.findTwoSum(500));
+        System.out.println("findTwoSumWithTime(500) → " + system.findTwoSumWithTime(500));
+        System.out.println("findKSum(3, 1000) → " + system.findKSum(3, 1000));
+        System.out.println("detectDuplicates() → " + system.detectDuplicates());
     }
 }
