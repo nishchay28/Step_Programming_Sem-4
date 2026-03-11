@@ -1,79 +1,104 @@
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class Week__1_2 {
-    // n-gram size (e.g., 5 words)
-    private static final int N_GRAM_SIZE = 5;
+    // TokenBucket class
+    static class TokenBucket {
+        private final int maxTokens;
+        private final int refillRate; // tokens per hour
+        private AtomicInteger tokens;
+        private long lastRefillTime;
 
-    // n-gram -> set of document IDs
-    private Map<String, Set<String>> nGramIndex = new HashMap<>();
-
-    // Store documents for analysis
-    private Map<String, String> documents = new HashMap<>();
-
-    // Add a document to the system
-    public void addDocument(String docId, String content) {
-        documents.put(docId, content);
-        List<String> nGrams = extractNGrams(content);
-        for (String nGram : nGrams) {
-            nGramIndex.computeIfAbsent(nGram, k -> new HashSet<>()).add(docId);
+        TokenBucket(int maxTokens, int refillRate) {
+            this.maxTokens = maxTokens;
+            this.refillRate = refillRate;
+            this.tokens = new AtomicInteger(maxTokens);
+            this.lastRefillTime = System.currentTimeMillis();
         }
-    }
 
-    // Extract n-grams from text
-    private List<String> extractNGrams(String text) {
-        String[] words = text.split("\\s+");
-        List<String> nGrams = new ArrayList<>();
-        for (int i = 0; i <= words.length - N_GRAM_SIZE; i++) {
-            StringBuilder sb = new StringBuilder();
-            for (int j = 0; j < N_GRAM_SIZE; j++) {
-                sb.append(words[i + j]).append(" ");
+        synchronized boolean allowRequest() {
+            refill();
+            if (tokens.get() > 0) {
+                tokens.decrementAndGet();
+                return true;
             }
-            nGrams.add(sb.toString().trim());
-        }
-        return nGrams;
-    }
-
-    // Analyze a document against existing ones
-    public void analyzeDocument(String docId) {
-        String content = documents.get(docId);
-        if (content == null) {
-            System.out.println("Document not found.");
-            return;
+            return false;
         }
 
-        List<String> nGrams = extractNGrams(content);
-        Map<String, Integer> matchCount = new HashMap<>();
-
-        for (String nGram : nGrams) {
-            if (nGramIndex.containsKey(nGram)) {
-                for (String otherDoc : nGramIndex.get(nGram)) {
-                    if (!otherDoc.equals(docId)) {
-                        matchCount.put(otherDoc, matchCount.getOrDefault(otherDoc, 0) + 1);
-                    }
-                }
+        private void refill() {
+            long now = System.currentTimeMillis();
+            long elapsed = now - lastRefillTime;
+            if (elapsed >= 3600_000) { // 1 hour
+                tokens.set(maxTokens);
+                lastRefillTime = now;
             }
         }
 
-        System.out.println("→ Extracted " + nGrams.size() + " n-grams");
-        for (Map.Entry<String, Integer> entry : matchCount.entrySet()) {
-            int matches = entry.getValue();
-            double similarity = (matches * 100.0) / nGrams.size();
-            System.out.println("→ Found " + matches + " matching n-grams with \"" + entry.getKey() + "\"");
-            System.out.printf("→ Similarity: %.1f%% %s%n", similarity,
-                    similarity > 50 ? "(PLAGIARISM DETECTED)" : (similarity > 10 ? "(suspicious)" : ""));
+        int getRemainingTokens() {
+            refill();
+            return tokens.get();
         }
+
+        long getResetTime() {
+            return lastRefillTime + 3600_000;
+        }
+
+        int getUsedTokens() {
+            return maxTokens - tokens.get();
+        }
+    }
+
+    // clientId -> TokenBucket
+    private Map<String, TokenBucket> clientBuckets = new ConcurrentHashMap<>();
+
+    // Initialize client
+    public void registerClient(String clientId) {
+        clientBuckets.put(clientId, new TokenBucket(1000, 1000));
+    }
+
+    // Check rate limit
+    public String checkRateLimit(String clientId) {
+        TokenBucket bucket = clientBuckets.get(clientId);
+        if (bucket == null) return "Client not registered";
+
+        if (bucket.allowRequest()) {
+            return "Allowed (" + bucket.getRemainingTokens() + " requests remaining)";
+        } else {
+            long retryAfter = (bucket.getResetTime() - System.currentTimeMillis()) / 1000;
+            return "Denied (0 requests remaining, retry after " + retryAfter + "s)";
+        }
+    }
+
+    // Get status
+    public String getRateLimitStatus(String clientId) {
+        TokenBucket bucket = clientBuckets.get(clientId);
+        if (bucket == null) return "Client not registered";
+
+        return "{used: " + bucket.getUsedTokens() +
+                ", limit: 1000, reset: " + bucket.getResetTime() + "}";
     }
 
     // Demo
     public static void main(String[] args) {
-        Week__1_2 system = new Week__1_2();
+        Week__1_2 limiter = new Week__1_2();
 
-        // Add sample documents
-        system.addDocument("essay_089.txt", "This is a sample essay with some unique content.");
-        system.addDocument("essay_092.txt", "This essay contains a lot of repeated words and similar phrases.");
-        system.addDocument("essay_123.txt", "This essay contains a lot of repeated words and similar phrases. It is suspicious.");
+        limiter.registerClient("abc123");
 
-        // Analyze plagiarism
-        system.analyzeDocument("essay_123.txt");
+        // Simulate requests
+        for (int i = 0; i < 3; i++) {
+            System.out.println(limiter.checkRateLimit("abc123"));
+        }
+
+        // Exhaust tokens
+        for (int i = 0; i < 997; i++) {
+            limiter.checkRateLimit("abc123");
+        }
+
+        // Exceed limit
+        System.out.println(limiter.checkRateLimit("abc123"));
+
+        // Status
+        System.out.println(limiter.getRateLimitStatus("abc123"));
     }
 }
