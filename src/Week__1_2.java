@@ -1,81 +1,108 @@
 import java.util.*;
 
 public class Week__1_2 {
-    // Trie Node
-    static class TrieNode {
-        Map<Character, TrieNode> children = new HashMap<>();
-        boolean isEndOfWord;
-        int frequency; // frequency of query
+    // Parking spot states
+    enum SpotStatus { EMPTY, OCCUPIED, DELETED }
+
+    // Parking spot entry
+    static class ParkingSpot {
+        String licensePlate;
+        long entryTime;
+        SpotStatus status;
+
+        ParkingSpot() {
+            this.status = SpotStatus.EMPTY;
+        }
     }
 
-    private TrieNode root = new TrieNode();
-    private Map<String, Integer> globalFrequency = new HashMap<>();
+    private final int TOTAL_SPOTS = 500;
+    private ParkingSpot[] spots = new ParkingSpot[TOTAL_SPOTS];
+    private int occupiedCount = 0;
+    private int totalProbes = 0;
+    private int totalParkings = 0;
 
-    // Insert query into Trie
-    public void insert(String query, int freq) {
-        TrieNode node = root;
-        for (char c : query.toCharArray()) {
-            node = node.children.computeIfAbsent(c, k -> new TrieNode());
+    public Week__1_2() {
+        for (int i = 0; i < TOTAL_SPOTS; i++) {
+            spots[i] = new ParkingSpot();
         }
-        node.isEndOfWord = true;
-        node.frequency += freq;
-        globalFrequency.put(query, globalFrequency.getOrDefault(query, 0) + freq);
     }
 
-    // Update frequency when a query is searched
-    public void updateFrequency(String query) {
-        insert(query, 1);
-        System.out.println("Frequency of \"" + query + "\" → " + globalFrequency.get(query));
+    // Hash function: licensePlate → preferred spot
+    private int hash(String licensePlate) {
+        return Math.abs(licensePlate.hashCode()) % TOTAL_SPOTS;
     }
 
-    // Get top 10 suggestions for a prefix
-    public List<String> search(String prefix) {
-        TrieNode node = root;
-        for (char c : prefix.toCharArray()) {
-            node = node.children.get(c);
-            if (node == null) return Collections.emptyList();
+    // Park vehicle using linear probing
+    public String parkVehicle(String licensePlate) {
+        int preferred = hash(licensePlate);
+        int probes = 0;
+
+        for (int i = 0; i < TOTAL_SPOTS; i++) {
+            int idx = (preferred + i) % TOTAL_SPOTS;
+            probes++;
+            if (spots[idx].status == SpotStatus.EMPTY || spots[idx].status == SpotStatus.DELETED) {
+                spots[idx].licensePlate = licensePlate;
+                spots[idx].entryTime = System.currentTimeMillis();
+                spots[idx].status = SpotStatus.OCCUPIED;
+                occupiedCount++;
+                totalProbes += (probes - 1);
+                totalParkings++;
+                return "Assigned spot #" + idx + " (" + (probes - 1) + " probes)";
+            }
         }
-
-        List<String> results = new ArrayList<>();
-        dfs(node, new StringBuilder(prefix), results);
-
-        // Sort by frequency (descending)
-        results.sort((a, b) -> globalFrequency.get(b) - globalFrequency.get(a));
-
-        return results.subList(0, Math.min(10, results.size()));
+        return "Parking lot full!";
     }
 
-    // DFS to collect words
-    private void dfs(TrieNode node, StringBuilder prefix, List<String> results) {
-        if (node.isEndOfWord) {
-            results.add(prefix.toString());
+    // Exit vehicle
+    public String exitVehicle(String licensePlate) {
+        int preferred = hash(licensePlate);
+
+        for (int i = 0; i < TOTAL_SPOTS; i++) {
+            int idx = (preferred + i) % TOTAL_SPOTS;
+            if (spots[idx].status == SpotStatus.OCCUPIED && spots[idx].licensePlate.equals(licensePlate)) {
+                long durationMs = System.currentTimeMillis() - spots[idx].entryTime;
+                double hours = durationMs / (1000.0 * 60 * 60);
+                double fee = hours * 5.0; // $5 per hour
+
+                spots[idx].status = SpotStatus.DELETED;
+                occupiedCount--;
+                return "Spot #" + idx + " freed, Duration: " +
+                        String.format("%.2f", hours) + "h, Fee: $" + String.format("%.2f", fee);
+            }
         }
-        for (Map.Entry<Character, TrieNode> entry : node.children.entrySet()) {
-            prefix.append(entry.getKey());
-            dfs(entry.getValue(), prefix, results);
-            prefix.deleteCharAt(prefix.length() - 1);
+        return "Vehicle not found!";
+    }
+
+    // Find nearest available spot to entrance (spot #0)
+    public String findNearestAvailable() {
+        for (int i = 0; i < TOTAL_SPOTS; i++) {
+            if (spots[i].status == SpotStatus.EMPTY || spots[i].status == SpotStatus.DELETED) {
+                return "Nearest available spot: #" + i;
+            }
         }
+        return "No available spots!";
+    }
+
+    // Parking statistics
+    public String getStatistics() {
+        double occupancy = (occupiedCount * 100.0) / TOTAL_SPOTS;
+        double avgProbes = totalParkings == 0 ? 0 : (totalProbes * 1.0 / totalParkings);
+        return "Occupancy: " + String.format("%.1f", occupancy) + "%, Avg Probes: " +
+                String.format("%.2f", avgProbes) + ", Peak Hour: 2-3 PM (simulated)";
     }
 
     // Demo
-    public static void main(String[] args) {
+    public static void main(String[] args) throws InterruptedException {
         Week__1_2 system = new Week__1_2();
 
-        // Insert queries with frequencies
-        system.insert("java tutorial", 1234567);
-        system.insert("javascript", 987654);
-        system.insert("java download", 456789);
-        system.insert("java 21 features", 100);
+        System.out.println(system.parkVehicle("ABC-1234")); // Assigned spot
+        System.out.println(system.parkVehicle("ABC-1235")); // Collision → next spot
+        System.out.println(system.parkVehicle("XYZ-9999")); // Collision chain
 
-        // Autocomplete search
-        System.out.println("search(\"jav\") →");
-        for (String suggestion : system.search("jav")) {
-            System.out.println(suggestion + " (" + system.globalFrequency.get(suggestion) + " searches)");
-        }
+        Thread.sleep(2000); // simulate parking duration
+        System.out.println(system.exitVehicle("ABC-1234")); // Fee calculation
 
-        // Update frequency
-        system.updateFrequency("java 21 features");
-        system.updateFrequency("java 21 features");
-        system.updateFrequency("java 21 features");
+        System.out.println(system.findNearestAvailable()); // Nearest free spot
+        System.out.println(system.getStatistics()); // Stats
     }
 }
